@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""입력 아티팩트가 올린 대기 카드(data/add.json)를 자정 동기화에 넘기는 도구.
+
+  python3 tools/bake_add.py extract <저장소> <docs.json>
+      add.json의 카드 이미지(data URL)를 _blob/<sha256 앞 32자>로 저장하고 img를 '/_blob/…'로 바꾼 뒤,
+      허브 scripts/sync.py가 읽는 형식({"cards":[{id,data}], "packs":[…]})으로 docs.json을 쓴다. add.json은 건드리지 않는다.
+  python3 tools/bake_add.py clear <저장소> <id,id,…>
+      add.json에서 굳혀 넣은 id만 뺀다(그 사이 새로 들어온 카드는 남김). push 직전에 최신 add.json에 대고 돌린다.
+  python3 tools/bake_add.py packs <저장소>
+      index.html의 ITEMS로 data/packs.json(입력 아티팩트의 팩 목록·기존 번호 확인용)을 다시 만든다.
+"""
+import base64, hashlib, json, os, re, sys
+
+cmd, repo = sys.argv[1], sys.argv[2]
+addp = os.path.join(repo, 'data', 'add.json')
+
+def load_add():
+    d = json.load(open(addp, encoding='utf-8'))
+    d.setdefault('cards', []); d.setdefault('packs', [])
+    return d
+
+if cmd == 'extract':
+    d = load_add()
+    os.makedirs(os.path.join(repo, '_blob'), exist_ok=True)
+    n = 0
+    for doc in d['cards']:
+        data = doc.get('data') or {}
+        m = re.match(r'data:image/[\w.+-]+;base64,(.*)$', data.get('img') or '', re.S)
+        if m:
+            raw = base64.b64decode(m.group(1))
+            h = hashlib.sha256(raw).hexdigest()[:32]
+            open(os.path.join(repo, '_blob', h), 'wb').write(raw)
+            data['img'] = '/_blob/' + h
+            n += 1
+    json.dump(d, open(sys.argv[3], 'w', encoding='utf-8'), ensure_ascii=False)
+    print(f'대기 카드 {len(d["cards"])}장, 팩 {len(d["packs"])}개, 이미지 {n}장 저장')
+elif cmd == 'clear':
+    ids = set(x for x in sys.argv[3].split(',') if x)
+    d = load_add()
+    before = len(d['cards']) + len(d['packs'])
+    d['cards'] = [x for x in d['cards'] if x.get('id') not in ids]
+    d['packs'] = [x for x in d['packs'] if x.get('id') not in ids]
+    json.dump(d, open(addp, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    print(f'add.json: {before} → {len(d["cards"]) + len(d["packs"])}')
+elif cmd == 'packs':
+    s = open(os.path.join(repo, 'index.html'), encoding='utf-8').read()
+    line = next(l for l in s.split('\n') if l.startswith('var ITEMS='))
+    items = json.loads(line[len('var ITEMS='):].rstrip().rstrip(';'))
+    out = [{'id': p['id'], 'code': p.get('code', ''), 'name': p.get('name', ''), 'kind': p.get('kind', ''),
+            'sec': bool(p.get('sec')), 'wp': bool(p.get('wp')),
+            'cards': [{k: c.get(k) for k in ('c', 'n', 'on', 'nw', 'r', 'k') if c.get(k) not in (None, '')} for c in p['cards']]}
+           for p in items]
+    json.dump(out, open(os.path.join(repo, 'data', 'packs.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    print(f'packs.json: 팩 {len(out)}개')
