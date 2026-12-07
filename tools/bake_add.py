@@ -7,7 +7,7 @@
   python3 tools/bake_add.py clear <저장소> <id,id,…>
       add.json에서 굳혀 넣은 id만 뺀다(그 사이 새로 들어온 카드는 남김). push 직전에 최신 add.json에 대고 돌린다.
   python3 tools/bake_add.py packs <저장소>
-      index.html의 ITEMS로 data/packs.json(입력 아티팩트의 팩 목록·기존 번호 확인용)을 다시 만든다.
+      index.html의 ITEMS로 data/packs.json(입력 아티팩트의 팩 목록·기존 번호 확인용)과 data/pc/<팩 id>.json(기존 값 불러오기용)을 다시 만든다.
 """
 import base64, hashlib, json, os, re, sys
 
@@ -47,8 +47,21 @@ elif cmd == 'packs':
     line = next(l for l in s.split('\n') if l.startswith('var ITEMS='))
     items = json.loads(line[len('var ITEMS='):].rstrip().rstrip(';'))
     out = [{'id': p['id'], 'code': p.get('code', ''), 'name': p.get('name', ''), 'kind': p.get('kind', ''),
-            'sec': bool(p.get('sec')), 'wp': bool(p.get('wp')),
+            'sec': bool(p.get('sec')), 'wp': bool(p.get('wp')), 'sx': p.get('sx', ''),
             'cards': [{k: c.get(k) for k in ('c', 'n', 'on', 'nw', 'r', 'k') if c.get(k) not in (None, '')} for c in p['cards']]}
            for p in items]
     json.dump(out, open(os.path.join(repo, 'data', 'packs.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-    print(f'packs.json: 팩 {len(out)}개')
+    # 팩별 카드 전체 값(입력 아티팩트의 '기존 값 불러오기'용). 이미지는 있는지(hi)만
+    pc = os.path.join(repo, 'data', 'pc')
+    os.makedirs(pc, exist_ok=True)
+    for f in os.listdir(pc):
+        if f.endswith('.json'): os.remove(os.path.join(pc, f))
+    K = ('c', 'n', 'on', 'or', 'nw', 'r', 'k', 'at', 'lv', 'mk', 'rc', 'sub', 'ps', 'pe', 'e', 'atk', 'def', 'pr', 'pd', 'rv')
+    for p in items:
+        cs = []
+        for c in p['cards']:
+            o = {k: c.get(k) for k in K if c.get(k) not in (None, '')}
+            if c.get('im') or c.get('img'): o['hi'] = 1
+            cs.append(o)
+        json.dump(cs, open(os.path.join(pc, p['id'] + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    print(f'packs.json: 팩 {len(out)}개, data/pc/ {len(items)}개')
