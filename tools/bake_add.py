@@ -63,5 +63,9 @@ elif cmd == 'packs':
             o = {k: c.get(k) for k in K if c.get(k) not in (None, '')}
             if c.get('im') or c.get('img'): o['hi'] = 1
             cs.append(o)
-        json.dump(cs, open(os.path.join(pc, p['id'] + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+        txt = json.dumps(cs, ensure_ascii=False, separators=(',', ':'))
+        open(os.path.join(pc, p['id'] + '.json'), 'w', encoding='utf-8').write(txt)
+        # packs.json에 pc 파일 지문(h). pc가 커밋되지 않아 낡았으면 입력 아티팩트가 알아채고 packs.json 값만 씀
+        next(o for o in out if o['id'] == p['id'])['h'] = hashlib.sha256(txt.encode('utf-8')).hexdigest()[:12]
+    json.dump(out, open(os.path.join(repo, 'data', 'packs.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'packs.json: 팩 {len(out)}개, data/pc/ {len(items)}개')
