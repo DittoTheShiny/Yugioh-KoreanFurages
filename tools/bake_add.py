@@ -4,8 +4,11 @@
   python3 tools/bake_add.py extract <저장소> <docs.json>
       add.json의 카드 이미지(data URL)를 _blob/<sha256 앞 32자>로 저장하고 img를 '/_blob/…'로 바꾼 뒤,
       허브 scripts/sync.py가 읽는 형식({"cards":[{id,data}], "packs":[…]})으로 docs.json을 쓴다. add.json은 건드리지 않는다.
+      (2026-12-09) 이미지는 data/addimg/<id>.txt(data URL 글)로 따로 올라오고 카드에는 imf(그 경로)·th(작은 미리보기)만 있다.
+      imf를 읽어 img로 쓰고, imf·th는 docs.json에서 뺀다. 예전처럼 img에 data URL이 바로 있어도 된다.
   python3 tools/bake_add.py clear <저장소> <id,id,…>
       add.json에서 굳혀 넣은 id만 뺀다(그 사이 새로 들어온 카드는 남김). push 직전에 최신 add.json에 대고 돌린다.
+      data/addimg/에서 남은 add.json이 가리키지 않는 이미지 파일을 지우고 git에 지움을 올려 둔다(git add -A data/addimg).
   python3 tools/bake_add.py packs <저장소>
       index.html의 ITEMS로 data/packs.json(입력 아티팩트의 팩 목록·기존 번호 확인용)과 data/pc/<팩 id>.json(기존 값 불러오기용)을 다시 만든다.
 """
@@ -25,6 +28,11 @@ if cmd == 'extract':
     n = 0
     for doc in d['cards']:
         data = doc.get('data') or {}
+        imf = data.pop('imf', None); data.pop('th', None)
+        if imf and not data.get('img'):
+            fp = os.path.join(repo, imf)
+            if os.path.isfile(fp): data['img'] = open(fp, encoding='utf-8').read().strip()
+            else: print(f'이미지 파일 없음: {imf}')
         m = re.match(r'data:image/[\w.+-]+;base64,(.*)$', data.get('img') or '', re.S)
         if m:
             raw = base64.b64decode(m.group(1))
@@ -42,6 +50,17 @@ elif cmd == 'clear':
     d['packs'] = [x for x in d['packs'] if x.get('id') not in ids]
     json.dump(d, open(addp, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'add.json: {before} → {len(d["cards"]) + len(d["packs"])}')
+    # 남은 대기 카드가 가리키지 않는 이미지 파일 지우기(굳힌 카드·빼거나 바꾼 카드의 것)
+    keep = set(os.path.normpath((x.get('data') or {}).get('imf') or '') for x in d['cards'])
+    ad = os.path.join(repo, 'data', 'addimg'); gone = 0
+    if os.path.isdir(ad):
+        for f in os.listdir(ad):
+            if os.path.normpath('data/addimg/' + f) not in keep:
+                os.remove(os.path.join(ad, f)); gone += 1
+        if gone:
+            import subprocess
+            subprocess.run(['git', '-C', repo, 'add', '-A', 'data/addimg'], check=False)
+            print(f'data/addimg: 이미지 파일 {gone}개 지움')
 elif cmd == 'packs':
     s = open(os.path.join(repo, 'index.html'), encoding='utf-8').read()
     line = next(l for l in s.split('\n') if l.startswith('var ITEMS='))
